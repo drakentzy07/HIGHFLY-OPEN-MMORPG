@@ -1,0 +1,30 @@
+name: P0 - Prepare Unity project
+on:
+  push:
+    paths:
+      - '.github/workflows/p0-prepare.yml'
+      - 'scripts/prepare_p0.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download original v1.7.0
+        run: curl --fail --location --retry 3 -o OpenMMORPG.unitypackage https://github.com/open-mmorpg/OpenMMORPG/releases/download/v1.7.0/OpenMMORPG-v1.7.0.unitypackage
+      - name: Reconstruct and inspect project
+        run: python3 scripts/prepare_p0.py
+      - name: Check CI license configuration without revealing values
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          for name in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [ -n "${!name}" ]; then echo "$name: configured"; else echo "$name: missing"; fi
+          done
