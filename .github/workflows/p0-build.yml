@@ -1,0 +1,72 @@
+name: P0 - Build original demo
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target (Android APK recommended; WebGL experimental)
+        type: choice
+        options: [Android, WebGL]
+        default: Android
+permissions:
+  contents: read
+concurrency:
+  group: p0-unity-license
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Verify Unity Personal CI activation inputs
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not configured in Actions secrets"; exit 1; fi
+          done
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct pinned Unity project
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o OpenMMORPG.unitypackage https://github.com/open-mmorpg/OpenMMORPG/releases/download/v1.7.0/OpenMMORPG-v1.7.0.unitypackage
+          python3 scripts/prepare_p0.py
+          test -s unity-p0/Packages/manifest.json || { echo "::error::Official dependency manifest missing; resolve UPM dependencies before build"; exit 1; }
+          python3 -m json.tool unity-p0/Packages/manifest.json
+          mkdir -p unity-p0/Assets/Editor unity-p0/ProjectSettings
+          cp scripts/HighflyP0Build.cs unity-p0/Assets/Editor/
+          printf 'm_EditorVersion: 6000.0.59f2\n' > unity-p0/ProjectSettings/ProjectVersion.txt
+          rm -f OpenMMORPG.unitypackage
+      - name: Build with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity-p0
+          unityVersion: 6000.0.59f2
+          targetPlatform: ${{ inputs.platform }}
+          buildMethod: HighflyP0Build.Build
+          androidExportType: androidPackage
+          allowDirtyBuild: true
+          versioning: None
+      - name: Verify expected build output
+        env:
+          TARGET: ${{ inputs.platform }}
+        run: |
+          if [ "$TARGET" = Android ]; then
+            test -s build/Android/HIGHFLY-OPEN-P0.apk
+          else
+            test -s build/WebGL/index.html
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HIGHFLY-OPEN-P0-${{ inputs.platform }}
+          path: build/${{ inputs.platform }}
+          if-no-files-found: error
+          retention-days: 7
