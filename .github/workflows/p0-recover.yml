@@ -1,0 +1,49 @@
+name: P0 - Recover upstream source
+on:
+  push:
+    paths: ['.github/workflows/p0-recover.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Inspect public upstream refs and official release list
+        run: |
+          set -uo pipefail
+          url=https://github.com/open-mmorpg/OpenMMORPG.git
+          git ls-remote --heads --tags "$url" | tee refs.txt
+          curl -fsSL --max-time 30 https://api.github.com/repos/open-mmorpg/OpenMMORPG/releases > releases.json || true
+          python3 - <<'PY'
+          import json
+          try:
+              for r in json.load(open('releases.json')):
+                  print(r['tag_name'], [(a['name'], a['size']) for a in r['assets']])
+          except Exception as e: print('Release list unavailable:',e)
+          PY
+          if git ls-remote --exit-code --tags "$url" refs/tags/v1.7.0 >/dev/null; then
+            git clone --depth 1 --branch v1.7.0 "$url" upstream || exit 1
+          else
+            echo "::warning::Exact tag unavailable, inspecting default branch only; not building"
+            git clone --depth 1 "$url" upstream || exit 1
+          fi
+          git -C upstream rev-parse HEAD | tee source-commit.txt
+          find upstream -maxdepth 4 -type f \( -iname '*.unity' -o -iname '*manifest*' -o -iname '*.unitypackage' -o -iname 'license*' -o -iname '*credits*' -o -iname '*notices*' \) | sort | tee source-inventory.txt
+          test -f upstream/Demo/Scenes/00Init-Singleplayer.unity
+          test -f upstream/Demo/Scenes/01Home-Singleplayer.unity
+          test -f upstream/Demo/Scenes/DemoMap.unity
+          test -f upstream/Demo/Scenes/DemoDungeon.unity
+          test -f upstream/LICENSE
+          du -sh upstream
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-recovery-report
+          path: |
+            refs.txt
+            releases.json
+            source-commit.txt
+            source-inventory.txt
+          if-no-files-found: warn
