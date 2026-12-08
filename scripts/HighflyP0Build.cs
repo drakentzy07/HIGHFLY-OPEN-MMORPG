@@ -46,7 +46,7 @@ public static class HighflyP0Build
             output = "../build/WebGL";
         }
         else throw new BuildFailedException("Unexpected build target: " + target);
-        output = Path.GetFullPath(output);
+        output = Path.GetFullPath(Path.Combine(Application.dataPath, "..", output));
         Directory.CreateDirectory(Path.GetDirectoryName(output));
         AssetDatabase.SaveAssets();
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
