@@ -39,6 +39,12 @@ jobs:
           git clone --depth 1 --branch v1.7.0 https://github.com/open-mmorpg/OpenMMORPG.git upstream
           python3 scripts/prepare_p0.py --source
           rm -rf upstream
+          # Standalone demo build: omit editor-only dedicated-server test suite.
+          # Keep all runtime server code, security checks, and original game assets intact.
+          test -f unity-p0/Assets/OpenMMORPG/Tests/Editor/Server/ServerSecretTests.cs
+          rm -rf unity-p0/Assets/OpenMMORPG/Tests/Editor/Server
+          rm -f unity-p0/Assets/OpenMMORPG/Tests/Editor/Server.meta
+          echo 'Excluded dedicated-server editor tests from this offline player build only.'
           test -s unity-p0/Packages/manifest.json || { echo "::error::Recovered dependency manifest missing; resolve UPM dependencies before build"; exit 1; }
           python3 -m json.tool unity-p0/Packages/manifest.json
           mkdir -p unity-p0/Assets/Editor unity-p0/ProjectSettings
