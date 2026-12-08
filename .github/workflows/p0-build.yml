@@ -36,16 +36,17 @@ jobs:
       - name: Reconstruct pinned Unity project
         run: |
           set -euo pipefail
-          bash scripts/download_p0.sh
-          python3 scripts/prepare_p0.py
-          test -s unity-p0/Packages/manifest.json || { echo "::error::Official dependency manifest missing; resolve UPM dependencies before build"; exit 1; }
+          git clone --depth 1 --branch v1.7.0 https://github.com/open-mmorpg/OpenMMORPG.git upstream
+          python3 scripts/prepare_p0.py --source
+          rm -rf upstream
+          test -s unity-p0/Packages/manifest.json || { echo "::error::Recovered dependency manifest missing; resolve UPM dependencies before build"; exit 1; }
           python3 -m json.tool unity-p0/Packages/manifest.json
           mkdir -p unity-p0/Assets/Editor unity-p0/ProjectSettings
           cp scripts/HighflyP0Build.cs unity-p0/Assets/Editor/
           printf 'm_EditorVersion: 6000.0.59f2\n' > unity-p0/ProjectSettings/ProjectVersion.txt
           rm -f OpenMMORPG.unitypackage
       - name: Build with Unity
-        uses: game-ci/unity-builder@v4
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
