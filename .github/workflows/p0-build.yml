@@ -36,7 +36,7 @@ jobs:
       - name: Reconstruct pinned Unity project
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 -o OpenMMORPG.unitypackage https://github.com/open-mmorpg/OpenMMORPG/releases/download/v1.7.0/OpenMMORPG-v1.7.0.unitypackage
+          bash scripts/download_p0.sh
           python3 scripts/prepare_p0.py
           test -s unity-p0/Packages/manifest.json || { echo "::error::Official dependency manifest missing; resolve UPM dependencies before build"; exit 1; }
           python3 -m json.tool unity-p0/Packages/manifest.json
