@@ -7,7 +7,13 @@ expected="4318dd52253580dc58946743829e2f038b2792f09d34de342e660539c2ab539f"
 assert hashlib.file_digest(archive.open("rb"),"sha256").hexdigest()==expected,"Upstream package checksum mismatch"
 P.mkdir(exist_ok=True)
 def unpack(source, allowed):
-    with tarfile.open(fileobj=source,mode="r:gz") as t:
+    import tempfile, gzip, shutil
+    with tempfile.TemporaryFile() as raw:
+        with gzip.GzipFile(fileobj=source) as gz: shutil.copyfileobj(gz,raw,1024*1024)
+        raw.seek(0)
+        return unpack_raw(raw, allowed)
+def unpack_raw(source, allowed):
+    with tarfile.open(fileobj=source,mode="r:") as t:
         groups={}
         for m in t.getmembers():
             if not m.isfile(): continue
