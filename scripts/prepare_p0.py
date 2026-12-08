@@ -4,7 +4,9 @@ import hashlib, io, json, pathlib, re, sys, tarfile
 P=pathlib.Path("unity-p0")
 archive=pathlib.Path("OpenMMORPG.unitypackage")
 expected="4318dd52253580dc58946743829e2f038b2792f09d34de342e660539c2ab539f"
-assert hashlib.file_digest(archive.open("rb"),"sha256").hexdigest()==expected,"Upstream package checksum mismatch"
+source_mode = "--source" in sys.argv
+if not source_mode:
+    assert hashlib.file_digest(archive.open("rb"),"sha256").hexdigest()==expected,"Upstream package checksum mismatch"
 P.mkdir(exist_ok=True)
 def unpack(source, allowed):
     import tempfile, gzip, shutil
@@ -47,12 +49,32 @@ def unpack_raw(source, allowed):
                 dest.with_name(dest.name+".meta").write_bytes(t.extractfile(g["asset.meta"]).read())
             out.append(name)
         return out
-with archive.open("rb") as f: paths=unpack(f,{"Assets","ProjectSettings","Packages"})
-assert len(paths)>4000, "Incomplete extraction"
 kit=P/"Assets/OpenMMORPG"
+if source_mode:
+    import shutil, subprocess
+    upstream=pathlib.Path("upstream")
+    commit=subprocess.check_output(["git","-C",str(upstream),"rev-parse","HEAD"],text=True).strip()
+    assert commit=="918e153d56ee6604593afaca70b32bc4f5cf73a7", "Unexpected upstream revision"
+    shutil.copytree(upstream,kit,ignore=shutil.ignore_patterns(".git",".github"),dirs_exist_ok=True)
+    paths=[str(p) for p in kit.rglob("*") if p.is_file()]
+    assert len(paths)>9000, "Incomplete upstream checkout"
+    for n in ("00Init-Singleplayer","01Home-Singleplayer","DemoMap","DemoDungeon"):
+        assert (kit/"Demo/Scenes"/(n+".unity")).is_file(), "Missing original scene "+n
+    assert (kit/"LICENSE").is_file()
+    manifest=P/"Packages/manifest.json"
+    manifest.parent.mkdir(parents=True,exist_ok=True)
+    manifest.write_text(json.dumps({"dependencies":{"com.unity.addressables":"2.9.1","com.unity.ai.navigation":"2.0.14","com.unity.burst":"1.8.30","com.unity.collections":"2.6.8","com.unity.editorcoroutines":"1.1.0","com.unity.inputsystem":"1.20.0","com.unity.mathematics":"1.3.3","com.unity.modules.subsystems":"1.0.0","com.unity.nuget.mono-cecil":"1.11.6","com.unity.nuget.newtonsoft-json":"3.2.2","com.unity.render-pipelines.core":"17.0.4","com.unity.render-pipelines.universal":"17.0.4","com.unity.render-pipelines.universal-config":"17.0.3","com.unity.scriptablebuildpipeline":"2.6.1","com.unity.shadergraph":"17.0.4","com.unity.test-framework":"1.6.0","com.unity.ugui":"2.0.0","com.unity.modules.ai":"1.0.0","com.unity.modules.androidjni":"1.0.0","com.unity.modules.animation":"1.0.0","com.unity.modules.assetbundle":"1.0.0","com.unity.modules.audio":"1.0.0","com.unity.modules.cloth":"1.0.0","com.unity.modules.director":"1.0.0","com.unity.modules.imageconversion":"1.0.0","com.unity.modules.imgui":"1.0.0","com.unity.modules.jsonserialize":"1.0.0","com.unity.modules.particlesystem":"1.0.0","com.unity.modules.physics":"1.0.0","com.unity.modules.physics2d":"1.0.0","com.unity.modules.screencapture":"1.0.0","com.unity.modules.terrain":"1.0.0","com.unity.modules.terrainphysics":"1.0.0","com.unity.modules.tilemap":"1.0.0","com.unity.modules.ui":"1.0.0","com.unity.modules.uielements":"1.0.0","com.unity.modules.unityanalytics":"1.0.0","com.unity.modules.unitywebrequest":"1.0.0","com.unity.modules.unitywebrequestassetbundle":"1.0.0","com.unity.modules.unitywebrequestaudio":"1.0.0","com.unity.modules.unitywebrequesttexture":"1.0.0","com.unity.modules.unitywebrequestwww":"1.0.0","com.unity.modules.vehicles":"1.0.0","com.unity.modules.video":"1.0.0","com.unity.modules.vr":"1.0.0","com.unity.modules.wind":"1.0.0","com.unity.modules.xr":"1.0.0"}},indent=2))
+    print("Pinned source commit:",commit)
+else:
+    with archive.open("rb") as f: paths=unpack(f,{"Assets","ProjectSettings","Packages"})
+    assert len(paths)>4000, "Incomplete extraction"
 settings=kit/"Tools/Install/OpenMMORPG_Settings.unitypackage"
 with settings.open("rb") as f: nested=unpack(f,{"ProjectSettings","Packages","Assets"})
 print("Settings package paths:",json.dumps(nested))
+if source_mode and not (kit/"Demo/Settings/DemoURP.asset").is_file():
+    with (kit/"Tools/Install/Pipelines/OpenMMORPG_URP.unitypackage").open("rb") as f:
+        print("URP package paths:",len(unpack(f,{"Assets","ProjectSettings","Packages"})))
+assert (kit/"Demo/Settings/DemoURP.asset").is_file(), "Missing URP asset"
 # Some releases store their project settings under Assets for the installer's copy step.
 for name in ("DynamicsManager.asset","InputManager.asset","ProjectSettings.asset","QualitySettings.asset","TagManager.asset","TimeManager.asset"):
     dest=P/"ProjectSettings"/name
