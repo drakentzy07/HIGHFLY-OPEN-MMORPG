@@ -1,0 +1,47 @@
+name: P0 - Audit official Unity package
+on:
+  push:
+    paths:
+      - '.github/workflows/p0-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download pinned official package
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 480 -o OpenMMORPG.unitypackage https://github.com/open-mmorpg/OpenMMORPG/releases/download/v1.7.0/OpenMMORPG-v1.7.0.unitypackage
+          sha256sum OpenMMORPG.unitypackage | tee SHA256.txt
+      - name: Inspect package without extracting or executing its contents
+        run: |
+          python3 - <<'PY'
+          import tarfile, pathlib, json
+          with tarfile.open('OpenMMORPG.unitypackage','r:gz') as t:
+              paths=[]
+              for m in t:
+                  if m.isfile() and m.name.rsplit('/',1)[-1]=='pathname' and m.size<16384:
+                      paths.append(t.extractfile(m).read().decode('utf-8',errors='replace').strip())
+          assert paths, 'No Unity package paths found'
+          scenes=sorted(p for p in paths if p.endswith('.unity'))
+          required=['00Init-Singleplayer.unity','01Home-Singleplayer.unity','DemoMap.unity','DemoDungeon.unity']
+          missing=[r for r in required if not any(p.endswith('/'+r) for p in scenes)]
+          packages=sorted(p for p in paths if 'package' in p.lower() and p.endswith(('.json','.unitypackage','.tgz')))
+          notices=sorted(p for p in paths if any(x in p.lower() for x in ('license','credits','notice')))
+          report={'version':'v1.7.0','asset_paths':len(paths),'scenes':scenes,'missing_expected_scenes':missing,'package_related_files':packages,'license_and_credit_paths':notices}
+          pathlib.Path('p0-audit.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          if missing: raise SystemExit('Missing expected demo scenes; inspect archive before compiling.')
+          PY
+      - name: Upload inspection report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: P0-audit-report
+          path: |
+            p0-audit.json
+            SHA256.txt
+          if-no-files-found: warn
