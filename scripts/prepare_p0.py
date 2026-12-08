@@ -14,6 +14,16 @@ def unpack(source, allowed):
         return unpack_raw(raw, allowed)
 def unpack_raw(source, allowed):
     with tarfile.open(fileobj=source,mode="r:") as t:
+        # Unity exports UPM dependencies as a special non-GUID entry.
+        for m in t.getmembers():
+            if m.isfile() and m.name.lstrip("./") in ("packagemanagermanifest/asset","packagemanagermanifest") and m.size<1048576:
+                doc=json.load(t.extractfile(m))
+                if isinstance(doc,dict) and isinstance(doc.get("dependencies"),dict):
+                    dst=P/"Packages/manifest.json"
+                    if not dst.exists():
+                        dst.parent.mkdir(parents=True,exist_ok=True)
+                        dst.write_text(json.dumps(doc,indent=2))
+                    print("Official package dependencies:",json.dumps(doc))
         groups={}
         for m in t.getmembers():
             if not m.isfile(): continue
