@@ -1,5 +1,8 @@
 name: P0 - Build original demo
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/p0-build.yml']
   workflow_dispatch:
     inputs:
       platform:
@@ -50,14 +53,14 @@ jobs:
         with:
           projectPath: unity-p0
           unityVersion: 6000.0.59f2
-          targetPlatform: ${{ inputs.platform }}
+          targetPlatform: ${{ inputs.platform || 'Android' }}
           buildMethod: HighflyP0Build.Build
           androidExportType: androidPackage
           allowDirtyBuild: true
           versioning: None
       - name: Verify expected build output
         env:
-          TARGET: ${{ inputs.platform }}
+          TARGET: ${{ inputs.platform || 'Android' }}
         run: |
           if [ "$TARGET" = Android ]; then
             test -s build/Android/HIGHFLY-OPEN-P0.apk
@@ -66,7 +69,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: HIGHFLY-OPEN-P0-${{ inputs.platform }}
-          path: build/${{ inputs.platform }}
+          name: HIGHFLY-OPEN-P0-${{ inputs.platform || 'Android' }}
+          path: build/${{ inputs.platform || 'Android' }}
           if-no-files-found: error
           retention-days: 7
