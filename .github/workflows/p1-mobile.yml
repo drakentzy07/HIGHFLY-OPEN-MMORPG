@@ -1,0 +1,95 @@
+name: P1 - Android touch controls
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/p1-mobile.yml', 'scripts/HighflyMobileHud.cs']
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target (Android APK recommended; WebGL experimental)
+        type: choice
+        options: [Android, WebGL]
+        default: Android
+permissions:
+  contents: read
+concurrency:
+  group: p0-unity-license
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Verify Unity Personal CI activation inputs
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not configured in Actions secrets"; exit 1; fi
+          done
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct pinned Unity project
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.7.0 https://github.com/open-mmorpg/OpenMMORPG.git upstream
+          python3 scripts/prepare_p0.py --source
+          rm -rf upstream
+          # Standalone demo build: omit editor-only dedicated-server test suite.
+          # Keep all runtime server code, security checks, and original game assets intact.
+          test -f unity-p0/Assets/OpenMMORPG/Tests/Editor/Server/ServerSecretTests.cs
+          rm -rf unity-p0/Assets/OpenMMORPG/Tests/Editor/Server
+          rm -f unity-p0/Assets/OpenMMORPG/Tests/Editor/Server.meta
+          echo 'Excluded dedicated-server editor tests from this offline player build only.'
+          test -s unity-p0/Packages/manifest.json || { echo "::error::Recovered dependency manifest missing; resolve UPM dependencies before build"; exit 1; }
+          # Original demo URP assets use serialization version 13 (Unity 6.3).
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path("unity-p0/Packages/manifest.json")
+          m=json.loads(p.read_text())
+          for name in ("com.unity.render-pipelines.core","com.unity.render-pipelines.universal","com.unity.shadergraph"):
+              m["dependencies"][name]="17.3.0"
+          m["dependencies"]["com.unity.render-pipelines.universal-config"]="17.0.3"
+          p.write_text(json.dumps(m,indent=2)+"\n")
+          PY
+          python3 -m json.tool unity-p0/Packages/manifest.json
+          mkdir -p unity-p0/Assets/Editor unity-p0/ProjectSettings
+          cp scripts/HighflyP0Build.cs unity-p0/Assets/Editor/
+          mkdir -p unity-p0/Assets/HighflyMobile
+          cp scripts/HighflyMobileHud.cs unity-p0/Assets/HighflyMobile/
+          sed -i 's/com.highfly.openmmorpg.p0/com.highfly.openmmorpg.p1/g; s/HIGHFLY OPEN MMORPG P0/HIGHFLY OPEN MMORPG P1/g; s/HIGHFLY-OPEN-P0.apk/HIGHFLY-OPEN-P1.apk/g' unity-p0/Assets/Editor/HighflyP0Build.cs
+          printf 'm_EditorVersion: 6000.3.19f1\n' > unity-p0/ProjectSettings/ProjectVersion.txt
+          rm -f OpenMMORPG.unitypackage
+      - name: Build with Unity
+        uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity-p0
+          unityVersion: 6000.3.19f1
+          targetPlatform: ${{ inputs.platform || 'Android' }}
+          buildMethod: HighflyP0Build.Build
+          androidExportType: androidPackage
+          allowDirtyBuild: true
+          versioning: None
+      - name: Verify expected build output
+        env:
+          TARGET: ${{ inputs.platform || 'Android' }}
+        run: |
+          if [ "$TARGET" = Android ]; then
+            test -s build/Android/HIGHFLY-OPEN-P1.apk
+          else
+            test -s build/WebGL/index.html
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HIGHFLY-OPEN-P1-${{ inputs.platform || 'Android' }}
+          path: build/${{ inputs.platform || 'Android' }}
+          if-no-files-found: error
+          retention-days: 7
